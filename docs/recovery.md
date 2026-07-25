@@ -37,9 +37,9 @@ actually brings the phone back, then stop.
   unlocked bootloader. `fastboot flash` is rejected on a locked bootloader, and
   unlocking wipes user data on most devices — you cannot unlock *after* a
   bootloop to save existing data.
-- **Know your exact device + ROM.** Flashing the **wrong** `boot.img` can turn a
-  soft bootloop into a hard brick. The image must match your exact device model
-  **and** the exact ROM/build you are running.
+- **Know your exact device + ROM.** Flashing the **wrong image or partition** can
+  turn a soft bootloop into a hard brick. The image must match your exact device
+  model and ROM/build, and must target the partition Magisk originally patched.
 - **`/data` may be encrypted.** A recovery (TWRP/OrangeFox/LineageOS Recovery)
   often cannot decrypt or even mount `/data`. That is why some disable markers
   live on `/cache` and `/metadata` instead — see [step 2](#2-create-an-echidna-disable-marker).
@@ -52,23 +52,27 @@ actually brings the phone back, then stop.
 
 ## Recovery ladder
 
-### 1. Boot with all modules disabled (gentlest)
+### 1. Use Magisk's own module recovery controls (gentlest)
 
-If the device still boots far enough to reach Android, you may be able to disable
-**every** Magisk module for one boot without touching Echidna's files directly:
+Use the first option you can reach:
 
-- **Android Safe Mode.** Booting Android into Safe Mode makes Magisk disable
-  **all** modules for that boot. The key combo varies by device (commonly: hold
-  **Power**, then long-press **Power off** → **Reboot to safe mode**; or hold
-  **Volume Down** during boot). Once booted, open the Magisk app and toggle
-  Echidna off (or [create a disable marker](#2-create-an-echidna-disable-marker)),
-  then reboot normally.
 - **Magisk app.** If you can reach the launcher at all, open **Magisk → Modules**,
   toggle **Echidna** off, and reboot.
+- **Magisk Safe Mode.** This is separate from Android's Safe Mode. Magisk detects
+  the device's safe-mode key early in boot and creates module `disable` files.
+  On many devices, press **Volume Down several seconds before the boot animation**
+  and release it when the animation appears. Timing and keys are device-specific;
+  follow [Magisk's bootloop FAQ](https://topjohnwu.github.io/Magisk/faq.html).
+- **Magisk's adb recovery command.** If adb reaches the Magisk daemon, run:
 
-This is the safest option because it changes nothing on disk that you cannot undo
-from the Magisk UI. If the device never boots far enough to do this, move to
-step 2.
+  ```sh
+  adb shell magisk --remove-modules
+  ```
+
+  This removes **all Magisk modules** and automatically reboots. It is broader
+  than disabling only Echidna, but it is Magisk's documented recovery command.
+
+If none of these are reachable, move to step 2.
 
 ### 2. Create an Echidna disable marker
 
@@ -121,7 +125,7 @@ Then reboot. On the next boot Echidna sees the marker and disables itself.
 If markers cannot be written (recovery cannot mount/decrypt any writable
 partition) or do not resolve the loop, move to step 3.
 
-### 3. Delete the module from a recovery shell — and clear Magisk's pre-init policy
+### 3. Older releases: remove the module and its pre-init policy
 
 Reported by **Obada8** (OnePlus / OxygenOS 16, Android 16) in
 [issue #14](https://github.com/supermarsx/echidna/issues/14#issuecomment-5023548136)
@@ -129,16 +133,12 @@ after two days of searching. Try this **before** flashing a stock `boot.img`: it
 keeps Magisk and root intact, and it recovers the case where deleting the module
 alone is *not* enough.
 
-!!! warning "Deleting the module directory alone may not fix the loop"
-    Magisk copies a module's `sepolicy.rule` into its **pre-init SELinux policy**,
-    which is stored **outside** the module directory (commonly under
-    `/metadata/watchdog/magisk`, or `/cache`/`/persist` depending on the device)
-    and is applied **very early in boot — before any module's `post-fs-data.sh`
-    runs**. So a policy rule that breaks boot keeps being applied even after the
-    module directory is gone, and Echidna's own
-    [boot watchdog](#2-create-an-echidna-disable-marker) cannot help, because the
-    failure happens before the script that would trip it. Clearing the stored
-    pre-init policy is what breaks that loop.
+!!! warning "This applies only to packages containing root-level sepolicy.rule"
+    Older Echidna releases shipped Magisk's special root-level `sepolicy.rule`.
+    Magisk may store that policy outside the module directory and apply it before
+    `post-fs-data.sh`, so deleting the module alone may not stop an early failure.
+    Current packages keep the reviewed rules under a non-special filename and
+    apply them live only after Echidna's disable-marker checks.
 
 Boot a custom recovery, then from a PC with `adb`:
 
@@ -165,17 +165,18 @@ adb reboot
 
 If the device still will not boot after this, move to step 4.
 
-### 4. Flash a stock `boot.img` with fastboot (removes Magisk)
+### 4. Restore the exact stock image Magisk patched (removes Magisk)
 
 This is the **recovery-of-last-resort** used successfully by the reporter in
 [issue #17](https://github.com/supermarsx/echidna/issues/17) (a Poco X3 NFC on
-LineageOS 22.2). Re-flashing the stock boot image **removes Magisk entirely** —
-and therefore the Echidna module with it.
+LineageOS 22.2). Depending on the device, Magisk patches `boot`, `init_boot`, or
+`recovery`. Restoring the matching stock image removes Magisk and therefore
+Echidna with it.
 
-!!! warning "Requires an unlocked bootloader and the exact matching image"
+!!! warning "Requires the exact image, partition, slot, device, and build"
     This works only with an **unlocked bootloader**, and you must flash the
-    `boot.img` that matches your **exact device and exact ROM/build**. The wrong
-    image can hard-brick the device.
+    stock image matching your **exact device and exact ROM/build** to the
+    partition Magisk actually patched. Guessing can hard-brick the device.
 
 1. **Reboot into fastboot / bootloader mode.** From a powered-off device the key
    combo is usually **Volume Down + Power** (device-specific); or from adb:
@@ -184,21 +185,28 @@ and therefore the Echidna module with it.
    adb reboot bootloader
    ```
 
-2. **Obtain the correct stock `boot.img`** for your exact device **and** ROM.
+2. **Identify what Magisk patched, then obtain that exact stock image.**
+   Consult the original rooting instructions and Magisk installation record for
+   the device. The target may be `boot`, `init_boot`, or `recovery`.
    Good sources, in rough order of preference:
    - **Magisk's own backup**, if it exists: Magisk backs the original image up to
      `/data/adb/magisk/stock_boot.img.gz` at patch time. If you can still read
      `/data`, restoring that (or using **Magisk app → Uninstall → Restore
      Images** *before* it broke) gives you the exact pre-root image.
-   - The **ROM you are running** — e.g. the LineageOS build or its recovery for
-     your device — which contains the matching `boot.img`.
+   - The **ROM you are running** — e.g. the exact LineageOS or OEM build for
+     your device — which contains the matching partition image.
    - The **factory image / OTA** for your device build, from which `boot.img`
-     can be extracted.
+     or `init_boot.img` can be extracted.
 
-3. **Flash it:**
+3. **Flash only the partition Magisk originally patched:**
 
    ```sh
+   # Use exactly one command, matching the original Magisk installation:
    fastboot flash boot boot.img
+   # or
+   fastboot flash init_boot init_boot.img
+   # or, only on devices where Magisk was installed into recovery
+   fastboot flash recovery recovery.img
    fastboot reboot
    ```
 
@@ -206,25 +214,20 @@ and therefore the Echidna module with it.
 
 #### A/B (slot) devices
 
-Many modern devices are A/B (no dedicated recovery partition; `boot` is slotted).
-On those, flash the active slot — or both slots to be safe:
+Many modern devices are A/B and use slotted partitions. Check the active slot:
 
 ```sh
-# Flash the currently active slot only
-fastboot flash boot boot.img
-
-# ...or flash both slots explicitly
-fastboot flash boot --slot all boot.img
+fastboot getvar current-slot
 ```
 
-If you are unsure which slot is active, `fastboot getvar current-slot` reports it.
+Follow the device or ROM's exact restore instructions for that slot. Do **not**
+blindly flash both slots: the inactive slot may contain a different build.
 
 ### 5. Reinstall Magisk cleanly
 
-Flashing stock `boot.img` in step 4 removed Magisk, so **root is gone**. If you
-want root back, reinstall Magisk **properly** for your device (patch the stock
-boot image with the Magisk app and flash the patched image, per Magisk's own
-documentation).
+Restoring the stock `boot`, `init_boot`, or `recovery` image in step 4 removed
+Magisk, so **root is gone**. If you want root back, reinstall Magisk properly for
+your device by following Magisk's current installation documentation.
 
 !!! danger "Remove or disable the Echidna module BEFORE you re-root"
     Re-enabling root with the Echidna module **still present** can cause **another
@@ -253,8 +256,8 @@ prepared to run this recovery again.
 
 ## Credits
 
-The `fastboot flash boot boot.img` recovery method documented in step 4 was
-reported by **MrLeyYT** (Poco X3 NFC / LineageOS 22.2) in
+The stock-image recovery method documented in step 4 was reported by
+**MrLeyYT** (Poco X3 NFC / LineageOS 22.2) in
 [GitHub issue #17](https://github.com/supermarsx/echidna/issues/17). Thanks for
 writing up the recovery.
 

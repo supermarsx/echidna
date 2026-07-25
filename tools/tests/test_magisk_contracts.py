@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import ast
 from pathlib import Path
 
 
@@ -14,7 +15,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 CUSTOMIZE = REPO_ROOT / "magisk" / "customize.sh"
 POST_FS = REPO_ROOT / "android" / "control-service" / "magisk" / "post-fs-data.sh"
 SERVICE = REPO_ROOT / "android" / "control-service" / "magisk" / "service.sh"
-SEPOLICY = REPO_ROOT / "magisk" / "sepolicy.rule"
+SEPOLICY = REPO_ROOT / "magisk" / "common" / "echidna-live-sepolicy.rule"
 PACKAGER = REPO_ROOT / "tools" / "build_magisk_module.sh"
 ZYGISK_STATUS = REPO_ROOT / "magisk" / "common" / "zygisk-status.sh"
 TRUST_BOOTSTRAP = REPO_ROOT / "magisk" / "common" / "trust-bootstrap.sh"
@@ -87,7 +88,8 @@ class MagiskContractsTest(unittest.TestCase):
         for rule in declarations | exact_allows:
             with self.subTest(rule=rule):
                 self.assertIn(rule, policy)
-                self.assertIn(f'magiskpolicy --live "{rule}"', post_fs)
+            self.assertIn(rule, policy)
+        self.assertIn('magiskpolicy --live --apply "$LIVE_SEPOLICY"', post_fs)
         for broad_target in (
             "system_file",
             "vendor_file",
@@ -109,7 +111,7 @@ class MagiskContractsTest(unittest.TestCase):
         self.assertNotIn("permissive ", policy)
 
         self.assertLess(
-            post_fs.rfind("\napply_sepolicy"),
+            post_fs.rfind("\nif ! apply_sepolicy; then"),
             post_fs.rfind("\nif ! prepare_effect_trust"),
         )
         self.assertLess(
@@ -186,6 +188,49 @@ class MagiskContractsTest(unittest.TestCase):
         self.assertIn('require_repo_output_path "staging directory" "${OUT_DIR}"', packager)
         self.assertIn('require_repo_output_path "zip path" "${ZIP_PATH}"', packager)
         self.assertIn('"${root}/out/"*|"${root}/build/"*', packager)
+
+    def test_selinux_policy_is_live_only_and_fails_closed(self) -> None:
+        post_fs = POST_FS.read_text(encoding="utf-8")
+        customize = CUSTOMIZE.read_text(encoding="utf-8")
+        packager = PACKAGER.read_text(encoding="utf-8")
+        policy_lines = tuple(
+            line.strip()
+            for line in SEPOLICY.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        )
+        verifier_tree = ast.parse(
+            (REPO_ROOT / "tools" / "verify_magisk_module.py").read_text(encoding="utf-8")
+        )
+        expected_assignment = next(
+            node
+            for node in verifier_tree.body
+            if isinstance(node, ast.Assign)
+            and any(
+                isinstance(target, ast.Name) and target.id == "EXPECTED_SEPOLICY_LINES"
+                for target in node.targets
+            )
+        )
+        expected_policy_lines = ast.literal_eval(expected_assignment.value)
+
+        self.assertFalse((REPO_ROOT / "magisk" / "sepolicy.rule").exists())
+        self.assertTrue(SEPOLICY.is_file())
+        self.assertEqual(expected_policy_lines, policy_lines)
+        self.assertIn('require_payload "$LIVE_SEPOLICY"', customize)
+        self.assertIn("common/echidna-live-sepolicy.rule", packager)
+        self.assertIn("root sepolicy.rule is forbidden", packager)
+        for token in (
+            'LIVE_SEPOLICY="$MODDIR/common/echidna-live-sepolicy.rule"',
+            '[ ! -r "$LIVE_SEPOLICY" ]',
+            "command -v magiskpolicy",
+            'if ! magiskpolicy --live --apply "$LIVE_SEPOLICY"',
+            "if ! apply_sepolicy; then",
+            'engage_failsafe "live SELinux policy could not be applied safely"',
+        ):
+            self.assertIn(token, post_fs)
+        self.assertLess(
+            post_fs.rfind('\nmarker="$(manual_disable_marker'),
+            post_fs.rfind("\nif ! apply_sepolicy; then"),
+        )
 
     def test_disabled_audioflinger_offsets_are_not_packaged_or_staged(self) -> None:
         for path in (PACKAGER, POST_FS, SERVICE):

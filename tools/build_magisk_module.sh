@@ -99,7 +99,10 @@ command -v unzip >/dev/null 2>&1 || die "unzip is required to validate the trust
 [[ -f "${MAGISK_SCRIPTS_DIR}/post-fs-data.sh" ]] \
   || die "missing post-fs-data.sh at ${MAGISK_SCRIPTS_DIR}"
 [[ -f "${MAGISK_SCRIPTS_DIR}/service.sh" ]] || die "missing service.sh at ${MAGISK_SCRIPTS_DIR}"
-[[ -f "${TEMPLATE_DIR}/sepolicy.rule" ]] || die "missing sepolicy.rule at ${TEMPLATE_DIR}"
+[[ ! -e "${TEMPLATE_DIR}/sepolicy.rule" ]] \
+  || die "root sepolicy.rule is forbidden because Magisk loads it before module failsafes"
+[[ -f "${TEMPLATE_DIR}/common/echidna-live-sepolicy.rule" ]] \
+  || die "missing live SELinux policy at ${TEMPLATE_DIR}/common/echidna-live-sepolicy.rule"
 [[ -f "${TEMPLATE_DIR}/common/zygisk-status.sh" ]] \
   || die "missing Zygisk status helper at ${TEMPLATE_DIR}/common/zygisk-status.sh"
 [[ -f "${TEMPLATE_DIR}/common/trust-bootstrap.sh" ]] \
@@ -166,12 +169,13 @@ chmod 0755 "${OUT_DIR}/common/trust-bootstrap.sh" \
 chmod 0444 "${OUT_DIR}/common/echidna-trust-helper.jar" \
   "${OUT_DIR}/common/release-cert-sha256" "${OUT_DIR}/common/trust-mode"
 
-# SELinux policy: makes the config/telemetry region readable by hooked app
-# domains under enforcing SELinux (Magisk applies sepolicy.rule at boot).
-if [[ -f "${TEMPLATE_DIR}/sepolicy.rule" ]]; then
-  cp "${TEMPLATE_DIR}/sepolicy.rule" "${OUT_DIR}/sepolicy.rule"
-  chmod 0644 "${OUT_DIR}/sepolicy.rule"
-fi
+# SELinux policy: package under a non-special name so post-fs-data.sh can check
+# disable markers before applying the reviewed rules to the live kernel policy.
+[[ ! -e "${OUT_DIR}/sepolicy.rule" ]] \
+  || die "staging unexpectedly contains forbidden root sepolicy.rule"
+cp "${TEMPLATE_DIR}/common/echidna-live-sepolicy.rule" \
+  "${OUT_DIR}/common/echidna-live-sepolicy.rule"
+chmod 0644 "${OUT_DIR}/common/echidna-live-sepolicy.rule"
 
 # module.prop with version substituted from the canonical template.
 sed -e "s/@ECHIDNA_VERSION@/${VERSION}/g" \

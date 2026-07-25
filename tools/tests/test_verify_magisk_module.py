@@ -14,6 +14,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 TOOL_PATH = REPO_ROOT / "tools" / "verify_magisk_module.py"
+LIVE_SEPOLICY = "common/echidna-live-sepolicy.rule"
 spec = importlib.util.spec_from_file_location("verify_magisk_module", TOOL_PATH)
 assert spec and spec.loader
 verifier = importlib.util.module_from_spec(spec)
@@ -30,6 +31,7 @@ class VerifyMagiskModuleTest(unittest.TestCase):
         for missing in (
             "LICENSE.md",
             "META-INF/com/google/android/update-binary",
+            LIVE_SEPOLICY,
             "common/zygisk-status.sh",
             "zygisk/arm64-v8a.so",
         ):
@@ -38,6 +40,13 @@ class VerifyMagiskModuleTest(unittest.TestCase):
                     verifier.verify_magisk_zip(path, self.dynamic_reader)
         with self.archive({"system/bin/unreviewed": b"payload"}) as path:
             with self.assertRaisesRegex(verifier.VerificationError, "exact reviewed layout"):
+                verifier.verify_magisk_zip(path, self.dynamic_reader)
+
+    def test_rejects_root_preinit_sepolicy(self) -> None:
+        with self.archive({"sepolicy.rule": self.sepolicy()}) as path:
+            with self.assertRaisesRegex(
+                verifier.VerificationError, "must not ship root sepolicy.rule"
+            ):
                 verifier.verify_magisk_zip(path, self.dynamic_reader)
 
     def test_rejects_duplicate_archive_member_names(self) -> None:
@@ -120,7 +129,7 @@ class VerifyMagiskModuleTest(unittest.TestCase):
         broad = self.sepolicy() + (
             b"\nallow hal_audio_server system_file file { getattr open read }\n"
         )
-        with self.archive({"sepolicy.rule": broad}) as path:
+        with self.archive({LIVE_SEPOLICY: broad}) as path:
             with self.assertRaisesRegex(verifier.VerificationError, "broad system/vendor"):
                 verifier.verify_magisk_zip(path, self.dynamic_reader)
 
@@ -128,7 +137,7 @@ class VerifyMagiskModuleTest(unittest.TestCase):
         broad = self.sepolicy() + (
             b"\nallow audioserver vendor_configs_file file { getattr open read }\n"
         )
-        with self.archive({"sepolicy.rule": broad}) as path:
+        with self.archive({LIVE_SEPOLICY: broad}) as path:
             with self.assertRaisesRegex(verifier.VerificationError, "broad system/vendor"):
                 verifier.verify_magisk_zip(path, self.dynamic_reader)
 
@@ -142,7 +151,7 @@ class VerifyMagiskModuleTest(unittest.TestCase):
             ),
         ):
             broad = self.sepolicy() + ("\n" + rule + "\n").encode("utf-8")
-            with self.subTest(rule=rule), self.archive({"sepolicy.rule": broad}) as path:
+            with self.subTest(rule=rule), self.archive({LIVE_SEPOLICY: broad}) as path:
                 with self.assertRaisesRegex(verifier.VerificationError, "non-reviewed allow"):
                     verifier.verify_magisk_zip(path, self.dynamic_reader)
 
@@ -157,7 +166,7 @@ class VerifyMagiskModuleTest(unittest.TestCase):
                 )
                 with (
                     self.subTest(trust_type=trust_type, attribute=attribute),
-                    self.archive({"sepolicy.rule": policy}) as path,
+                    self.archive({LIVE_SEPOLICY: policy}) as path,
                 ):
                     with self.assertRaisesRegex(verifier.VerificationError, "exactly the file_type"):
                         verifier.verify_magisk_zip(path, self.dynamic_reader)
@@ -169,40 +178,40 @@ class VerifyMagiskModuleTest(unittest.TestCase):
             "allow audioserver file_type file { getattr open read }",
         ):
             policy = self.sepolicy() + (rule + "\n").encode("utf-8")
-            with self.subTest(rule=rule), self.archive({"sepolicy.rule": policy}) as path:
+            with self.subTest(rule=rule), self.archive({LIVE_SEPOLICY: policy}) as path:
                 with self.assertRaisesRegex(verifier.VerificationError, "reviewed module policy"):
                     verifier.verify_magisk_zip(path, self.dynamic_reader)
 
     def test_rejects_duplicate_or_reordered_policy_lines(self) -> None:
         first = verifier.EXPECTED_SEPOLICY_LINES[0]
         duplicate = self.sepolicy() + (first + "\n").encode("utf-8")
-        with self.archive({"sepolicy.rule": duplicate}) as path:
+        with self.archive({LIVE_SEPOLICY: duplicate}) as path:
             with self.assertRaisesRegex(verifier.VerificationError, "duplicate non-comment"):
                 verifier.verify_magisk_zip(path, self.dynamic_reader)
 
         reordered_lines = list(verifier.EXPECTED_SEPOLICY_LINES)
         reordered_lines[:2] = reversed(reordered_lines[:2])
         reordered = ("\n".join(reordered_lines) + "\n").encode("utf-8")
-        with self.archive({"sepolicy.rule": reordered}) as path:
+        with self.archive({LIVE_SEPOLICY: reordered}) as path:
             with self.assertRaisesRegex(verifier.VerificationError, "same_members=True"):
                 verifier.verify_magisk_zip(path, self.dynamic_reader)
 
     def test_rejects_permissive_policy(self) -> None:
         permissive = self.sepolicy() + b"\npermissive hal_audio_default\n"
-        with self.archive({"sepolicy.rule": permissive}) as path:
+        with self.archive({LIVE_SEPOLICY: permissive}) as path:
             with self.assertRaisesRegex(verifier.VerificationError, "permissive"):
                 verifier.verify_magisk_zip(path, self.dynamic_reader)
 
-    def test_rejects_type_declared_only_by_live_fallback(self) -> None:
+    def test_rejects_missing_telemetry_key_type_declarations(self) -> None:
         allows_only = (
             b"allow audioserver echidna_telemetry_key_file file { getattr open read }\n"
             b"allow hal_audio_server echidna_telemetry_key_file file { getattr open read }\n"
         )
-        with self.archive({"sepolicy.rule": allows_only}) as path:
+        with self.archive({LIVE_SEPOLICY: allows_only}) as path:
             with self.assertRaisesRegex(verifier.VerificationError, "declare the dedicated"):
                 verifier.verify_magisk_zip(path, self.dynamic_reader)
 
-    def test_rejects_spki_type_declared_only_by_live_fallback(self) -> None:
+    def test_rejects_missing_controller_spki_type_declarations(self) -> None:
         telemetry_only = (
             b"type echidna_telemetry_key_file\n"
             b"typeattribute echidna_telemetry_key_file file_type\n"
@@ -211,7 +220,7 @@ class VerifyMagiskModuleTest(unittest.TestCase):
             b"allow audioserver echidna_controller_spki_file file { getattr open read }\n"
             b"allow hal_audio_server echidna_controller_spki_file file { getattr open read }\n"
         )
-        with self.archive({"sepolicy.rule": telemetry_only}) as path:
+        with self.archive({LIVE_SEPOLICY: telemetry_only}) as path:
             with self.assertRaisesRegex(verifier.VerificationError, "controller SPKI file type"):
                 verifier.verify_magisk_zip(path, self.dynamic_reader)
 
@@ -222,14 +231,13 @@ class VerifyMagiskModuleTest(unittest.TestCase):
             with self.assertRaisesRegex(verifier.VerificationError, "trust label contract"):
                 verifier.verify_magisk_zip(path, self.dynamic_reader)
 
-    def test_rejects_missing_spki_live_policy_fallback(self) -> None:
+    def test_rejects_missing_live_policy_application(self) -> None:
         post_fs = self.post_fs().replace(
-            b'magiskpolicy --live "allow audioserver echidna_controller_spki_file '
-            b'file { getattr open read }"\n',
+            b'magiskpolicy --live --apply "$LIVE_SEPOLICY"\n',
             b"",
         )
         with self.archive({"post-fs-data.sh": post_fs}) as path:
-            with self.assertRaisesRegex(verifier.VerificationError, "live policy fallback"):
+            with self.assertRaisesRegex(verifier.VerificationError, "live policy fail-closed"):
                 verifier.verify_magisk_zip(path, self.dynamic_reader)
 
     def test_rejects_effect_trust_after_registration_success(self) -> None:
@@ -446,7 +454,7 @@ class VerifyMagiskModuleTest(unittest.TestCase):
                 b"staged-next-boot\n",
                 0o755,
             ),
-            "sepolicy.rule": (self.sepolicy(), 0o644),
+            LIVE_SEPOLICY: (self.sepolicy(), 0o644),
             "common/zygisk-status.sh": (b"#!/system/bin/sh\n", 0o644),
             "common/trust-bootstrap.sh": (self.trust_bootstrap(), 0o755),
             "common/telemetry-key-label.sh": (self.key_label(), 0o644),
@@ -478,24 +486,18 @@ class VerifyMagiskModuleTest(unittest.TestCase):
             b"EFFECT_TRUST_PRESENCE=optional\n"
             b'"$MODDIR/registration"\n'
             b'echidna_prepare_effect_trust "$MODDIR" "" "" "$EFFECT_TRUST_PRESENCE"\n'
-            b"magiskpolicy --live \"type echidna_telemetry_key_file\"\n"
-            b"magiskpolicy --live \"typeattribute echidna_telemetry_key_file file_type\"\n"
-            b"magiskpolicy --live \"type echidna_controller_spki_file\"\n"
-            b"magiskpolicy --live \"typeattribute echidna_controller_spki_file file_type\"\n"
-            b"magiskpolicy --live \"allow audioserver echidna_telemetry_key_file "
-            b"file { getattr open read }\"\n"
-            b"magiskpolicy --live \"allow hal_audio_server echidna_telemetry_key_file "
-            b"file { getattr open read }\"\n"
-            b"magiskpolicy --live \"allow audioserver echidna_controller_spki_file "
-            b"file { getattr open read }\"\n"
-            b"magiskpolicy --live \"allow hal_audio_server echidna_controller_spki_file "
-            b"file { getattr open read }\"\n"
+            b'LIVE_SEPOLICY="$MODDIR/common/echidna-live-sepolicy.rule"\n'
+            b'[ ! -r "$LIVE_SEPOLICY" ]\n'
+            b"command -v magiskpolicy\n"
+            b'magiskpolicy --live --apply "$LIVE_SEPOLICY"\n'
             b"if effect_registration_present; then\n"
             b"EFFECT_TRUST_PRESENCE=required\n"
             b"fi\n"
             b"discard_stale_preprocessor_activation\n"
             b"marker=\"$(manual_disable_marker)\"\n"
-            b"apply_sepolicy\n"
+            b"if ! apply_sepolicy; then\n"
+            b'engage_failsafe "live SELinux policy could not be applied safely"\n'
+            b"fi\n"
             b"if ! prepare_effect_trust; then\nexit 1\nfi\n"
             b"activate_preprocessor_registration\n"
             b"arm_boot_watchdog\n"

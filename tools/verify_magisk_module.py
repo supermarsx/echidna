@@ -67,7 +67,7 @@ EXPECTED_SEPOLICY_LINES = (
     # Read-only zygote access to the package registry (/data/system/packages.list) so the
     # module can resolve the trusted publisher's kernel UID during preAppSpecialize, while it
     # still runs in the forking zygote. Stock policy denies this read, which leaves the
-    # publisher UID unresolved and profile sync disabled. Reviewed with magisk/sepolicy.rule
+    # publisher UID unresolved and profile sync disabled. Reviewed with the live policy
     # and post-fs-data.sh apply_sepolicy(); the registry is never written.
     "allow zygote packages_list_file file { getattr open read }",
 )
@@ -80,7 +80,7 @@ FIXED_ENTRIES = frozenset(
         "customize.sh",
         "post-fs-data.sh",
         "service.sh",
-        "sepolicy.rule",
+        "common/echidna-live-sepolicy.rule",
         "common/zygisk-status.sh",
         "common/trust-bootstrap.sh",
         "common/telemetry-key-label.sh",
@@ -281,6 +281,10 @@ def verify_magisk_zip(
                 "release ZIP must not ship generated telemetry proof-key material: "
                 + ", ".join(telemetry_secrets)
             )
+        if "sepolicy.rule" in actual:
+            raise VerificationError(
+                "release ZIP must not ship root sepolicy.rule before module failsafes"
+            )
         unexpected = sorted(actual - expected)
         if unexpected:
             raise VerificationError(
@@ -312,7 +316,9 @@ def verify_magisk_zip(
         customize = read_required(archive, "customize.sh").decode("utf-8")
         trust = read_required(archive, "common/trust-bootstrap.sh").decode("utf-8")
         key_label = read_required(archive, "common/telemetry-key-label.sh").decode("utf-8")
-        sepolicy = read_required(archive, "sepolicy.rule").decode("utf-8")
+        sepolicy = read_required(
+            archive, "common/echidna-live-sepolicy.rule"
+        ).decode("utf-8")
         combined = "\n".join(
             (registration, activation, post_fs, service, customize, trust, key_label, sepolicy)
         )
@@ -385,7 +391,7 @@ def verify_magisk_zip(
         )
         if duplicate_policy_lines:
             raise VerificationError(
-                "sepolicy.rule contains duplicate non-comment lines: "
+                "live SELinux policy contains duplicate non-comment lines: "
                 + ", ".join(duplicate_policy_lines)
             )
         policy_lines = set(policy_line_sequence)
@@ -395,7 +401,7 @@ def verify_magisk_zip(
             )
         if not exact_key_declarations.issubset(policy_lines):
             raise VerificationError(
-                "sepolicy.rule must declare the dedicated telemetry key file type"
+                "live SELinux policy must declare the dedicated telemetry key file type"
             )
         if not exact_spki_allows.issubset(policy_lines):
             raise VerificationError(
@@ -403,7 +409,7 @@ def verify_magisk_zip(
             )
         if not exact_spki_declarations.issubset(policy_lines):
             raise VerificationError(
-                "sepolicy.rule must declare the dedicated controller SPKI file type"
+                "live SELinux policy must declare the dedicated controller SPKI file type"
             )
         for trust_type in ("echidna_telemetry_key_file", "echidna_controller_spki_file"):
             actual_attributes = {
@@ -446,7 +452,7 @@ def verify_magisk_zip(
             missing = sorted(expected_policy_lines - policy_lines)
             same_members = not unexpected and not missing
             raise VerificationError(
-                "sepolicy.rule must match the reviewed module policy exactly; "
+                "live SELinux policy must match the reviewed module policy exactly; "
                 f"unexpected={unexpected}, missing={missing}, same_members={same_members}"
             )
         for token in (
@@ -478,15 +484,17 @@ def verify_magisk_zip(
                 raise VerificationError(
                     f"{script_name} must source the combined effect-trust helper"
                 )
-        for live_rule in (
-            exact_key_allows
-            | exact_key_declarations
-            | exact_spki_allows
-            | exact_spki_declarations
+        for token in (
+            'LIVE_SEPOLICY="$MODDIR/common/echidna-live-sepolicy.rule"',
+            '[ ! -r "$LIVE_SEPOLICY" ]',
+            "command -v magiskpolicy",
+            'magiskpolicy --live --apply "$LIVE_SEPOLICY"',
+            "if ! apply_sepolicy; then",
+            'engage_failsafe "live SELinux policy could not be applied safely"',
         ):
-            if f'magiskpolicy --live "{live_rule}"' not in post_fs:
+            if token not in post_fs:
                 raise VerificationError(
-                    f"post-fs live policy fallback is missing {live_rule!r}"
+                    f"post-fs live policy fail-closed contract is missing {token!r}"
                 )
 
         cleanup = activation.find("cleanup_transient_configs")
@@ -499,7 +507,7 @@ def verify_magisk_zip(
         discard_call = post_fs.rfind("\ndiscard_stale_preprocessor_activation\n")
         trust_presence_call = post_fs.rfind("\nif effect_registration_present; then\n")
         marker_call = post_fs.rfind('\nmarker="$(manual_disable_marker')
-        policy_call = post_fs.rfind("\napply_sepolicy\n")
+        policy_call = post_fs.rfind("\nif ! apply_sepolicy; then\n")
         trust_label_call = post_fs.rfind("\nif ! prepare_effect_trust; then\n")
         activate_call = post_fs.rfind("\nactivate_preprocessor_registration\n")
         watchdog_call = post_fs.rfind("\narm_boot_watchdog\n")
@@ -507,6 +515,10 @@ def verify_magisk_zip(
         staging_call = service.rfind("\nstage_preprocessor_registration\n")
         if discard_call < 0 or marker_call < 0 or discard_call > marker_call:
             raise VerificationError("post-fs-data must discard stale registration before markers")
+        if policy_call < 0 or marker_call > policy_call:
+            raise VerificationError(
+                "post-fs-data must check disable markers before applying live policy"
+            )
         for token in (
             "EFFECT_TRUST_PRESENCE=optional",
             "EFFECT_TRUST_PRESENCE=required",

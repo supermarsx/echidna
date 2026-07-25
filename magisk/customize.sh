@@ -35,6 +35,7 @@ TRUST_BOOTSTRAP_HELPER="$MODPATH/common/trust-bootstrap.sh"
 EFFECT_REGISTRATION_HELPER="$MODPATH/common/effect-registration.sh"
 EFFECT_ACTIVATION_HELPER="$MODPATH/common/effect-activation.sh"
 EFFECT_TRUST_LABEL_HELPER="$MODPATH/common/telemetry-key-label.sh"
+LIVE_SEPOLICY="$MODPATH/common/echidna-live-sepolicy.rule"
 TRUST_DEX_HELPER="$MODPATH/common/echidna-trust-helper.jar"
 TRUST_DIGEST="$MODPATH/common/release-cert-sha256"
 TRUST_MODE="$MODPATH/common/trust-mode"
@@ -266,11 +267,21 @@ require_payload "$TRUST_BOOTSTRAP_HELPER"
 require_payload "$EFFECT_REGISTRATION_HELPER"
 require_payload "$EFFECT_ACTIVATION_HELPER"
 require_payload "$EFFECT_TRUST_LABEL_HELPER"
+require_payload "$LIVE_SEPOLICY"
 require_payload "$TRUST_DEX_HELPER"
 require_payload "$TRUST_DIGEST"
 require_payload "$TRUST_MODE"
 require_payload "$MODPATH/preproc/$PRIMARY_ABI/libechidna_preproc.so"
-optional_payload "$MODPATH/sepolicy.rule"
+# Older releases shipped this Magisk-special filename, which is consumed before
+# post-fs-data disable checks. Remove stale upgrade state and refuse to continue
+# if it cannot be cleared.
+if [ -e "$MODPATH/sepolicy.rule" ]; then
+  ui_print "- Removing legacy pre-init sepolicy.rule"
+  rm -f "$MODPATH/sepolicy.rule"
+fi
+if [ -e "$MODPATH/sepolicy.rule" ]; then
+  abort "! Unable to remove unsafe legacy pre-init sepolicy.rule"
+fi
 if [ "$IS64BIT" = "true" ] && [ -n "$SECONDARY32_ABI" ]; then
   optional_payload "$MODPATH/zygisk/$SECONDARY32_ABI.so"
   optional_payload "$MODPATH/libs/$SECONDARY32_ABI/libech_dsp.so"

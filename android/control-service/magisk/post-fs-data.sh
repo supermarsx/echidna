@@ -25,6 +25,7 @@ REGION_BYTES=65536
 ZYGISK_STATUS_HELPER="$MODDIR/common/zygisk-status.sh"
 EFFECT_ACTIVATION="$MODDIR/common/effect-activation.sh"
 EFFECT_TRUST_LABEL_HELPER="$MODDIR/common/telemetry-key-label.sh"
+LIVE_SEPOLICY="$MODDIR/common/echidna-live-sepolicy.rule"
 EFFECT_TRUST_PRESENCE=optional
 
 log() {
@@ -142,44 +143,21 @@ prepare_tmp() {
 }
 
 apply_sepolicy() {
-    # Define the region types + least-privilege allows in the LIVE kernel policy.
-    # The module also ships magisk/sepolicy.rule (Magisk applies it at boot on a
-    # normal install); applying here as well makes the module self-sufficient on
-    # environments where the module-sepolicy pipeline does not run, and lets the
-    # subsequent chcon reference types that are guaranteed to exist. Mirrors the
-    # existing magiskpolicy usage in service.sh. Keep in sync with sepolicy.rule.
-    command -v magiskpolicy >/dev/null 2>&1 || return 0
-    magiskpolicy --live "type echidna_config_file" 2>/dev/null || true
-    magiskpolicy --live "typeattribute echidna_config_file file_type" 2>/dev/null || true
-    magiskpolicy --live "typeattribute echidna_config_file data_file_type" 2>/dev/null || true
-    magiskpolicy --live "type echidna_telemetry_file" 2>/dev/null || true
-    magiskpolicy --live "typeattribute echidna_telemetry_file file_type" 2>/dev/null || true
-    magiskpolicy --live "typeattribute echidna_telemetry_file data_file_type" 2>/dev/null || true
-    magiskpolicy --live "type echidna_telemetry_key_file" 2>/dev/null || true
-    magiskpolicy --live "typeattribute echidna_telemetry_key_file file_type" 2>/dev/null || true
-    magiskpolicy --live "type echidna_controller_spki_file" 2>/dev/null || true
-    magiskpolicy --live "typeattribute echidna_controller_spki_file file_type" 2>/dev/null || true
-    magiskpolicy --live "allow appdomain shell_data_file dir search" 2>/dev/null || true
-    magiskpolicy --live "allow appdomain echidna_config_file dir { search getattr open read }" 2>/dev/null || true
-    magiskpolicy --live "allow appdomain echidna_config_file file { getattr open read map }" 2>/dev/null || true
-    magiskpolicy --live "allow untrusted_app echidna_config_file dir { search getattr open read }" 2>/dev/null || true
-    magiskpolicy --live "allow untrusted_app echidna_config_file file { getattr open read map }" 2>/dev/null || true
-    magiskpolicy --live "dontaudit appdomain echidna_config_file file write" 2>/dev/null || true
-    magiskpolicy --live "dontaudit untrusted_app echidna_config_file file write" 2>/dev/null || true
-    magiskpolicy --live "allow appdomain echidna_telemetry_file dir { search getattr open read }" 2>/dev/null || true
-    magiskpolicy --live "allow appdomain echidna_telemetry_file file { getattr open read write append map }" 2>/dev/null || true
-    magiskpolicy --live "allow untrusted_app echidna_telemetry_file dir { search getattr open read }" 2>/dev/null || true
-    magiskpolicy --live "allow untrusted_app echidna_telemetry_file file { getattr open read write append map }" 2>/dev/null || true
-    magiskpolicy --live "allow audioserver echidna_telemetry_key_file file { getattr open read }" 2>/dev/null || true
-    magiskpolicy --live "allow hal_audio_server echidna_telemetry_key_file file { getattr open read }" 2>/dev/null || true
-    magiskpolicy --live "allow audioserver echidna_controller_spki_file file { getattr open read }" 2>/dev/null || true
-    magiskpolicy --live "allow hal_audio_server echidna_controller_spki_file file { getattr open read }" 2>/dev/null || true
-    # Trusted-publisher UID resolution: the module reads /data/system/packages.list
-    # (packages_list_file) from the forking zygote during preAppSpecialize to resolve
-    # the companion UID the profile-sync socket authenticates. Stock policy denies
-    # zygote this read, so profile sync stays disabled and no app is admitted. Keep
-    # in sync with magisk/sepolicy.rule.
-    magiskpolicy --live "allow zygote packages_list_file file { getattr open read }" 2>/dev/null || true
+    # Keep policy out of Magisk's pre-init pipeline: an incompatible static
+    # sepolicy.rule can fail before this script reaches its disable markers.
+    # Apply the same reviewed rules only after those markers have been checked.
+    if [ ! -r "$LIVE_SEPOLICY" ]; then
+        log "Live SELinux policy is missing: $LIVE_SEPOLICY"
+        return 1
+    fi
+    if ! command -v magiskpolicy >/dev/null 2>&1; then
+        log "magiskpolicy is unavailable"
+        return 1
+    fi
+    if ! magiskpolicy --live --apply "$LIVE_SEPOLICY" >/dev/null 2>&1; then
+        log "Live SELinux policy application failed"
+        return 1
+    fi
 }
 
 prepare_effect_trust() {
@@ -296,10 +274,12 @@ marker="$(manual_disable_marker 2>/dev/null || true)"
 if [ -n "$marker" ]; then
     engage_failsafe "manual disable marker present at $marker"
 fi
-# Magisk normally loads sepolicy.rule before this script. Reapply the exact
-# policy live for compatible implementations, then label and verify the module
-# backing inode before Magisk exposes module files for this boot.
-apply_sepolicy
+# Apply policy only after disable markers can stop the module. Missing policy,
+# tooling, or an incompatible rule must disable Echidna rather than continue
+# with partially labelled or exposed runtime state.
+if ! apply_sepolicy; then
+    engage_failsafe "live SELinux policy could not be applied safely"
+fi
 if ! prepare_effect_trust; then
     engage_failsafe "effect trust inputs could not be validated and labeled safely"
 fi
