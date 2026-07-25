@@ -8,6 +8,29 @@ private const val MODULE_DIR = "/data/adb/modules/$MODULE_ID"
 private const val ZYGISK_NEXT_MODULE_ID = "zygisksu"
 private const val REZYGISK_MODULE_ID = "rezygisk"
 
+private enum class RootProvider {
+    MAGISK,
+    KERNELSU,
+    APATCH,
+    UNKNOWN,
+}
+
+private val ROOT_PROVIDER_PROBE = """
+    # echidna-root-provider-probe
+    if command -v magisk >/dev/null 2>&1 && \
+       magisk --sqlite "SELECT value FROM settings WHERE key='zygisk'" >/dev/null 2>&1; then
+      printf '%s\n' magisk
+    elif command -v apd >/dev/null 2>&1 || \
+       [ -d /data/adb/ap ] || [ -d /data/adb/apatch ]; then
+      printf '%s\n' apatch
+    elif command -v ksud >/dev/null 2>&1 || \
+         [ -d /data/adb/ksu ] || [ -d /data/adb/ksud ]; then
+      printf '%s\n' kernelsu
+    else
+      printf '%s\n' unknown
+    fi
+""".trimIndent()
+
 private val STANDALONE_ZYGISK_PROBE = """
     for prop in /data/adb/modules/*/module.prop; do
       [ -f "${'$'}prop" ] || continue
@@ -51,6 +74,8 @@ class PrivilegedController(
             return updateStatus(lastError = "module archive missing")
         }
         val sanitizedPath = moduleArchivePath.trim()
+        val rootProvider = queryRootProvider()
+        blockUnsupportedRootOperation(rootProvider, "Install")?.let { return it }
         val result = rootExecutor.runCommand(
             listOf("magisk", "--install-module", sanitizedPath),
         )
@@ -109,6 +134,8 @@ class PrivilegedController(
     }
 
     fun uninstallModule(): ModuleStatus {
+        val rootProvider = queryRootProvider()
+        blockUnsupportedRootOperation(rootProvider, "Uninstall")?.let { return it }
         val result = rootExecutor.runCommand(
             listOf("magisk", "--remove-modules", MODULE_ID),
         )
@@ -120,11 +147,18 @@ class PrivilegedController(
     }
 
     fun refreshStatus(): ModuleStatus {
+        val rootProvider = queryRootProvider()
         val (installed, installError) = queryModuleInstallationState()
         val zygiskActive = queryZygisk()
         val selinux = selinuxChecker.evaluate()
+        val diagnostic = listOfNotNull(
+            rootProviderDiagnostic(rootProvider),
+            installError,
+        ).joinToString("; ").takeIf { it.isNotEmpty() }
         val status = ModuleStatus(
-            magiskModuleInstalled = installed,
+            // A module directory extracted by another root manager is not evidence that Echidna's
+            // Magisk-only installer and policy lifecycle completed successfully.
+            magiskModuleInstalled = installed && rootProvider == RootProvider.MAGISK,
             zygiskEnabled = zygiskActive,
             selinuxState = selinux.state,
             policyToolAvailable = selinux.policyToolAvailable,
@@ -133,7 +167,7 @@ class PrivilegedController(
             // A route becomes verified only from transformed-buffer runtime telemetry.
             nativeRouteVerified = false,
             javaFallbackRecommended = selinux.state == SelinuxState.ENFORCING,
-            lastError = installError,
+            lastError = diagnostic,
         )
         cachedStatus = status
         return status
@@ -152,6 +186,53 @@ class PrivilegedController(
             return true
         }
         return queryStandaloneZygiskModule()
+    }
+
+    private fun queryRootProvider(): RootProvider {
+        val result = rootExecutor.runCommand(ROOT_PROVIDER_PROBE)
+        if (!result.success) {
+            return RootProvider.UNKNOWN
+        }
+        return when (
+            result.stdout.lineSequence()
+                .map { it.trim() }
+                .firstOrNull {
+                    it == "magisk" || it == "kernelsu" || it == "apatch" || it == "unknown"
+                }
+        ) {
+            "magisk" -> RootProvider.MAGISK
+            "kernelsu" -> RootProvider.KERNELSU
+            "apatch" -> RootProvider.APATCH
+            else -> RootProvider.UNKNOWN
+        }
+    }
+
+    private fun rootProviderDiagnostic(provider: RootProvider): String? = when (provider) {
+        RootProvider.MAGISK -> null
+        RootProvider.KERNELSU ->
+            "Unsupported root provider: KernelSU/ReSukiSU. " +
+                "Echidna currently requires Magisk for module installation and SELinux policy setup."
+        RootProvider.APATCH ->
+            "Unsupported root provider: APatch. " +
+                "Echidna currently requires Magisk for module installation and SELinux policy setup."
+        RootProvider.UNKNOWN ->
+            "Root provider could not be verified as Magisk. " +
+                "Echidna diagnostics cannot confirm this device is ready."
+    }
+
+    private fun blockUnsupportedRootOperation(
+        provider: RootProvider,
+        operation: String,
+    ): ModuleStatus? {
+        val providerDiagnostic = rootProviderDiagnostic(provider) ?: return null
+        val blocked = cachedStatus.copy(
+            magiskModuleInstalled = false,
+            policyAppliedVerified = false,
+            nativeRouteVerified = false,
+            lastError = "$operation blocked. $providerDiagnostic",
+        )
+        cachedStatus = blocked
+        return blocked
     }
 
     private fun queryMagiskBuiltinZygisk(): Boolean {
