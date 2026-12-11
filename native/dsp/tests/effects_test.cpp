@@ -208,10 +208,8 @@ namespace
     double cents(double f, double ref) { return 1200.0 * std::log2(f / ref); }
 
     // --- Pitch shifter -----------------------------------------------------
-    // The low-latency granular backend is a naive within-block resampler: it
-    // maps a requested ratio 2^((semitones + cents/100)/12) onto the output
-    // fundamental. These tests assert direction, magnitude and exact identity at
-    // unity while preserving the legacy static-ratio backend contract.
+    // Check pitch direction, magnitude and exact unity for the low-latency
+    // granular backend. Streaming continuity has its own test below.
     void test_pitch_shifter()
     {
         const uint32_t sr = static_cast<uint32_t>(kSampleRate);
@@ -236,8 +234,7 @@ namespace
         }
 
         // Cents accuracy: a +40 / -40 cent request must move the fundamental by
-        // ~40 cents in magnitude (input 200 Hz, no intra-block wrap for |ratio|
-        // near unity so the whole block resamples cleanly).
+        // approximately 40 cents in magnitude on a 200 Hz input.
         struct Case
         {
             double semitones;
@@ -272,6 +269,43 @@ namespace
             const double requested = c.semitones * 100.0 + c.cents;
             CHECK(requested > 0.0 ? f_out > 200.0 : f_out < 200.0,
                   "pitch shifter must move in the requested direction");
+        }
+    }
+
+    void test_pitch_callback_partition()
+    {
+        constexpr uint32_t sr = 48000;
+        const auto input = make_sine(220.0, sr, 0.25);
+        auto process = [&](float semitones, size_t block) {
+            auto result = input;
+            PitchShifter pitch;
+            pitch.prepare(sr, 1);
+            pitch.set_enabled(true);
+            PitchParameters params;
+            params.semitones = semitones;
+            params.quality = PitchQuality::kLowLatency;
+            pitch.set_parameters(params);
+            for (size_t i = 0; i < result.size(); i += block)
+            {
+                const size_t frames = std::min(block, result.size() - i);
+                ProcessContext ctx{result.data() + i, frames, 1, sr};
+                pitch.process(ctx);
+            }
+            return result;
+        };
+
+        // These are the pitch offsets in Anonymous and Darth Vader.
+        for (const float semitones : {-2.0f, -7.0f})
+        {
+            const auto short_blocks = process(semitones, 240);
+            const auto long_blocks = process(semitones, 480);
+            CHECK(short_blocks == long_blocks, "pitch must not depend on callback size");
+            float max_jump = 0.0f;
+            for (size_t i = 240; i < short_blocks.size(); i += 240)
+            {
+                max_jump = std::max(max_jump, std::fabs(short_blocks[i] - short_blocks[i - 1]));
+            }
+            CHECK(max_jump < 0.02f, "pitch must not click at callback boundaries");
         }
     }
 
@@ -795,6 +829,7 @@ namespace
 int main()
 {
     test_pitch_shifter();
+    test_pitch_callback_partition();
     test_formant_shifter();
     test_auto_tune();
     test_gate();

@@ -503,6 +503,10 @@ namespace echidna::dsp::effects
         {
             backend_->configure(sample_rate_, channels_, ratio_value,
                                 params_.preserve_formants);
+            if (params_.quality == PitchQuality::kLowLatency)
+            {
+                backend_->set_realtime_ratio(ratio_value);
+            }
         }
     }
 
