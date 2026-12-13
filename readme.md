@@ -310,6 +310,10 @@ and process-scoped, but capture-owner configuration still must not assign both h
 **[comparison.md](docs/comparison.md)** and **[limitations.md](docs/limitations.md)** for the honest
 detail.
 
+## Related Projects
+
+[BadloVoice](https://github.com/abuzar310/badlovoice) is a cool real-time AI voice changer for browsers and Android. Thanks to the project for [crediting Echidna](https://github.com/abuzar310/badlovoice#attribution) for latency modes and settings profiles.
+
 ## Contributing
 
 Contributions that respect the native-first architecture and DSP performance goals are welcome:
