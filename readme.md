@@ -14,6 +14,7 @@ the device if a Magisk/Zygisk module breaks boot.
 
 [![CI](https://img.shields.io/github/actions/workflow/status/supermarsx/echidna/ci.yml?branch=main&label=CI&style=flat-square)](https://github.com/supermarsx/echidna/actions/workflows/ci.yml)
 [![Docs](https://img.shields.io/github/actions/workflow/status/supermarsx/echidna/docs.yml?branch=main&label=docs&style=flat-square)](https://github.com/supermarsx/echidna/actions/workflows/docs.yml)
+[![Downloads](https://img.shields.io/github/downloads/supermarsx/echidna/total?style=flat-square)](https://github.com/supermarsx/echidna/releases)
 [![License](https://img.shields.io/badge/license-MIT--derived%20noncommercial-orange.svg?style=flat-square)](license.md)
 [![Platform](https://img.shields.io/badge/platform-Android%208.0%2B-3ddc84.svg?style=flat-square)](docs/build-install.md)
 [![Root](https://img.shields.io/badge/root-required-critical.svg?style=flat-square)](docs/limitations.md)
