@@ -1,0 +1,18 @@
+name: Feature or improvement
+description: Propose a focused change to Echidna.
+title: "[Idea]: "
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: Describe the workflow and why the current behavior falls short.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would help?
+      description: Include any alternatives, compatibility concerns, or accessibility implications.
+    validations:
+      required: true

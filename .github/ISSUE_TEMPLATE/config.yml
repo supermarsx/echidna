@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: General discussion
+    url: https://github.com/supermarsx/echidna/discussions/23
+    about: Ask questions, share feedback, or talk about device experiences.
+  - name: Private vulnerability reporting
+    url: https://github.com/supermarsx/echidna/security/advisories
+    about: Do not include sensitive security details in a public issue.

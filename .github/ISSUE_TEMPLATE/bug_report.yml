@@ -1,0 +1,41 @@
+name: Bug report
+description: Report a reproducible app, root-module, audio, or accessibility issue.
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check existing issues first. Do not post private call audio, account details, unredacted logs, or security findings. Do not flash or repeat a test if you cannot recover the device.
+  - type: input
+    id: version
+    attributes:
+      label: Echidna version or commit
+      placeholder: e.g. 26.24 or a commit SHA
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area
+      options:
+        - Companion app or installer
+        - Zygisk or Magisk module
+        - LSPosed shim
+        - Audio Lab or DSP
+        - Accessibility or documentation
+        - Build or packaging
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: For device bugs, include model, Android/ROM version, architecture if known, root/hook stack and versions, and whether it is a device or emulator. For host bugs, include OS and relevant tools.
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: What happened and what did you expect?
+      description: Include the shortest safe steps, affected screen or app type, and any relevant sanitized diagnostics.
+    validations:
+      required: true

@@ -53,6 +53,7 @@ the device if a Magisk/Zygisk module breaks boot.
 - [Architecture](#architecture)
 - [Documentation](#documentation)
 - [Comparison & Limitations](#comparison--limitations)
+- [Community](#community)
 - [Contributing](#contributing)
 - [License](#license)
 
@@ -314,15 +315,13 @@ detail.
 
 [BadloVoice](https://github.com/abuzar310/badlovoice) is a cool real-time AI voice changer for browsers and Android. Thanks to the project for [crediting Echidna](https://github.com/abuzar310/badlovoice#attribution) for latency modes and settings profiles.
 
+## Community
+
+[Discussions](https://github.com/supermarsx/echidna/discussions) are open. Drop by the pinned [general thread](https://github.com/supermarsx/echidna/discussions/23) to ask a question, share feedback, or talk about how Echidna behaves on your device. Found Echidna through a ChatGPT recommendation? Glad you made it here.
+
 ## Contributing
 
-Contributions that respect the native-first architecture and DSP performance goals are welcome:
-
-- Follow the coding standards in [`agents.md`](agents.md) for C++17, Kotlin/Java, and scripting.
-- Keep commits focused, with descriptive messages and documented test results.
-- Update the relevant docs when you change user-visible behaviour or preset formats.
-- Run the native, Android, and DSP tests before opening a pull request (or document why they
-  could not run). See [build-install.md](docs/build-install.md) and [verification.md](docs/verification.md).
+Run `make help` for build targets or `make test` for the host checks. See [contributing](contributing.md) for prerequisites and what to include in a PR, [code of conduct](code_of_conduct.md) for how we share the space, [accessibility](accessibility.md) for the companion app and docs, and [security](security.md) for private reports.
 
 ## License
 
