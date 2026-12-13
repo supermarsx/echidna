@@ -97,10 +97,10 @@ Intended module failsafes are documented for users and release testers:
 - Treat the automatic boot watchdog as a last-resort guard, not as a substitute for knowing how to
   disable the module yourself.
 
-**Already bootlooping?** Follow the step-by-step recovery ladder in
-[Recovering from a bootloop](docs/recovery.md) — boot with all modules off, create an Echidna disable
-marker, or, as a last resort, `fastboot flash boot boot.img` to remove Magisk (method contributed by
-[issue #17](https://github.com/supermarsx/echidna/issues/17)).
+**Already bootlooping?** Start with the least invasive options in
+[Recovering from a bootloop](docs/recovery.md): disable Magisk modules or use an Echidna disable
+marker if your device supports it. **Samsung users:** do not restore an individual stock partition.
+Follow [Magisk’s Samsung guidance](https://topjohnwu.github.io/Magisk/install.html#samsung-devices) instead.
 
 ## Features
 

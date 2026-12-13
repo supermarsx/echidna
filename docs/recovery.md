@@ -33,6 +33,13 @@ actually brings the phone back, then stop.
 
 ## Before you start
 
+!!! danger "Samsung devices: do not restore individual stock partitions"
+    Do not use the single-partition fastboot steps in this guide on Samsung.
+    [Magisk’s Samsung guidance](https://topjohnwu.github.io/Magisk/install.html#samsung-devices) warns that restoring an individual
+    stock boot, init_boot, recovery, or vbmeta partition can brick the phone and
+    require a full firmware restore with a data wipe. Follow device-specific
+    recovery guidance instead.
+
 - **Unlocked bootloader.** The last-resort `fastboot flash` steps require an
   unlocked bootloader. `fastboot flash` is rejected on a locked bootloader, and
   unlocking wipes user data on most devices — you cannot unlock *after* a
@@ -163,15 +170,22 @@ adb reboot
     why step 1 must come first. If your device stores the pre-init policy
     elsewhere, the same reasoning applies to that path instead.
 
-If the device still will not boot after this, move to step 4.
+If the device still will not boot, check whether step 4 applies to your model.
+Samsung users should skip it and follow the device-specific guidance above.
 
 ### 4. Restore the exact stock image Magisk patched (removes Magisk)
 
-This is the **recovery-of-last-resort** used successfully by the reporter in
-[issue #17](https://github.com/supermarsx/echidna/issues/17) (a Poco X3 NFC on
-LineageOS 22.2). Depending on the device, Magisk patches `boot`, `init_boot`, or
-`recovery`. Restoring the matching stock image removes Magisk and therefore
-Echidna with it.
+!!! danger "Skip this step on Samsung"
+    Do not flash individual stock partitions on Samsung. See
+    [Magisk’s Samsung guidance](https://topjohnwu.github.io/Magisk/install.html#samsung-devices) before attempting recovery.
+
+This is a **last resort for non-Samsung devices whose own recovery instructions
+support single-partition fastboot restores**. The reporter in
+[issue #17](https://github.com/supermarsx/echidna/issues/17) used it on a Poco X3
+NFC running LineageOS 22.2. It is not a general Android recovery procedure.
+Depending on the supported device, Magisk patches `boot`, `init_boot`, or
+`recovery`. Restoring the matching stock image removes Magisk, so Echidna
+cannot load through it.
 
 !!! warning "Requires the exact image, partition, slot, device, and build"
     This works only with an **unlocked bootloader**, and you must flash the
@@ -210,7 +224,8 @@ Echidna with it.
    fastboot reboot
    ```
 
-   The device should boot again.
+   This does not guarantee that the device will boot. If it still fails, stop
+   and consult the recovery instructions for your exact device and ROM.
 
 #### A/B (slot) devices
 
@@ -225,9 +240,9 @@ blindly flash both slots: the inactive slot may contain a different build.
 
 ### 5. Reinstall Magisk cleanly
 
-Restoring the stock `boot`, `init_boot`, or `recovery` image in step 4 removed
-Magisk, so **root is gone**. If you want root back, reinstall Magisk properly for
-your device by following Magisk's current installation documentation.
+If recovery removed Magisk and you want root back, follow
+[Magisk’s current installation instructions](https://topjohnwu.github.io/Magisk/install.html)
+for your exact device.
 
 !!! danger "Remove or disable the Echidna module BEFORE you re-root"
     Re-enabling root with the Echidna module **still present** can cause **another
@@ -237,9 +252,7 @@ your device by following Magisk's current installation documentation.
     - **Delete the module directory** `/data/adb/modules/echidna` (or drop a
       `.../echidna/remove` marker so Magisk uninstalls it), or
     - **Create a disable marker** from [step 2](#2-create-an-echidna-disable-marker)
-      (e.g. `/data/adb/echidna/disable`), or
-    - **Restore images via Magisk's own backup** rather than re-patching over a
-      state that still contains the module.
+      (e.g. `/data/adb/echidna/disable`).
 
     Only after Echidna is removed/disabled should you re-root and reboot.
 
