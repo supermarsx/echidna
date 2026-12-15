@@ -477,7 +477,7 @@ namespace
         std::array<int16_t, 6> samples{kGuard, 1000, -2000, 3000, -4000, kGuard};
 
         int16_t *data() { return samples.data() + 1; }
-        uint32_t bytes() const { return 4u * sizeof(int16_t); }
+        static uint32_t bytes() { return 4u * sizeof(int16_t); }
         bool guardsIntact() const
         {
             return samples.front() == kGuard && samples.back() == kGuard;

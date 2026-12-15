@@ -18,3 +18,5 @@ constVariablePointer:native/zygisk/tests/aaudio_stream_registry_test.cpp:708
 constVariablePointer:native/zygisk/tests/stream_handle_registry_test.cpp:505
 constVariablePointer:native/zygisk/tests/stream_handle_registry_test.cpp:523
 constVariablePointer:native/zygisk/tests/stream_handle_registry_test.cpp:545
+# The info fields are read by Android logging; the host log macro discards its arguments.
+unreadVariable:native/zygisk/src/hooks/audio_hook_orchestrator.cpp:79

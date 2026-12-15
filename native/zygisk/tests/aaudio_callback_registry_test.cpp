@@ -83,12 +83,12 @@ namespace
         return 22;
     }
 
-    size_t TokenSlot(void *token)
+    size_t TokenSlot(const void *token)
     {
         return static_cast<size_t>(reinterpret_cast<uintptr_t>(token) & 0xFFU);
     }
 
-    uint32_t TokenGeneration(void *token)
+    uint32_t TokenGeneration(const void *token)
     {
         return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(token) >> 8U);
     }

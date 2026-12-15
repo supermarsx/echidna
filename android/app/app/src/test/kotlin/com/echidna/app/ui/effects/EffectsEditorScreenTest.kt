@@ -337,7 +337,11 @@ class EffectsEditorScreenTest {
         assertEquals("attack must not move", before.attackMs, after.attackMs, 0f)
         assertEquals("release must not move", before.releaseMs, after.releaseMs, 0f)
         assertEquals("hysteresis must not move", before.hysteresisDb, after.hysteresisDb, 0f)
-        composeRule.onNodeWithText("Threshold: -70 dB").assertExists()
+        val expectedLabel = "Threshold: -70 dB"
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText(expectedLabel).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(expectedLabel).assertExists()
     }
 
     @Test

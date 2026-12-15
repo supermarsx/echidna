@@ -385,7 +385,10 @@ jobs:
       - android
       - smoke-tests
       - android-unit-tests
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      !contains(github.event.head_commit.message, '[skip release]')
     permissions:
       contents: write
     uses: ./.github/workflows/release.yml

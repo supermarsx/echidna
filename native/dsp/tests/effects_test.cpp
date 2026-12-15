@@ -26,10 +26,12 @@
 #include "effects/parametric_eq.h"
 #include "effects/pitch_shifter.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <numeric>
 #include <vector>
 
 using namespace echidna::dsp::effects;
@@ -175,22 +177,21 @@ namespace
 
     double rms(const std::vector<float> &x, size_t lo, size_t hi)
     {
-        double s = 0.0;
-        for (size_t i = lo; i < hi; ++i)
-        {
-            s += static_cast<double>(x[i]) * static_cast<double>(x[i]);
-        }
+        const auto first = x.cbegin() + static_cast<std::ptrdiff_t>(lo);
+        const auto last = x.cbegin() + static_cast<std::ptrdiff_t>(hi);
+        const double s = std::accumulate(first, last, 0.0, [](double sum, float sample)
+                                         {
+            const double value = static_cast<double>(sample);
+            return sum + value * value; });
         return std::sqrt(s / static_cast<double>(hi - lo));
     }
 
     double peak(const std::vector<float> &x, size_t lo, size_t hi)
     {
-        double p = 0.0;
-        for (size_t i = lo; i < hi; ++i)
-        {
-            p = std::max(p, static_cast<double>(std::fabs(x[i])));
-        }
-        return p;
+        const auto first = x.cbegin() + static_cast<std::ptrdiff_t>(lo);
+        const auto last = x.cbegin() + static_cast<std::ptrdiff_t>(hi);
+        return std::accumulate(first, last, 0.0, [](double maximum, float sample)
+                               { return std::max(maximum, static_cast<double>(std::fabs(sample))); });
     }
 
     bool all_finite(const std::vector<float> &x)
@@ -276,7 +277,8 @@ namespace
     {
         constexpr uint32_t sr = 48000;
         const auto input = make_sine(220.0, sr, 0.25);
-        auto process = [&](float semitones, size_t block) {
+        auto process = [&](float semitones, size_t block)
+        {
             auto result = input;
             PitchShifter pitch;
             pitch.prepare(sr, 1);
