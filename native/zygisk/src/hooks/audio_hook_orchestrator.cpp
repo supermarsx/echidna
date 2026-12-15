@@ -76,7 +76,7 @@ namespace echidna
             }
 
             const bool success = manager.install();
-            const auto &info = manager.lastInstallInfo();
+            [[maybe_unused]] const auto &info = manager.lastInstallInfo();
             state::SharedState::instance().telemetry().recordInstall(
                 RouteForHook(manager.name()), success);
             __android_log_print(success ? ANDROID_LOG_INFO : ANDROID_LOG_WARN,
