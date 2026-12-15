@@ -305,6 +305,42 @@ namespace
         }
     }
 
+    void test_pitch_splice_alignment()
+    {
+        constexpr double amplitude = 0.35;
+        for (const uint32_t rate : {16000U, 44100U, 48000U, 96000U})
+        {
+            for (const double tone : {200.0, 220.0, 300.0, 385.0, 440.0, 520.0})
+            {
+                for (const float semitones : {-7.0f, -5.0f, -2.0f, 4.0f, 7.0f})
+                {
+                    auto signal = make_sine_at_rate(tone, rate / 2, amplitude, rate);
+                    PitchShifter pitch;
+                    pitch.prepare(rate, 1);
+                    pitch.set_enabled(true);
+                    PitchParameters params;
+                    params.semitones = semitones;
+                    params.quality = PitchQuality::kLowLatency;
+                    pitch.set_parameters(params);
+                    constexpr size_t block = 240;
+                    for (size_t i = 0; i < signal.size(); i += block)
+                    {
+                        const size_t frames = std::min(block, signal.size() - i);
+                        ProcessContext ctx{signal.data() + i, frames, 1, rate};
+                        pitch.process(ctx);
+                    }
+                    const size_t steady = signal.size() / 2;
+                    const double expected = tone * std::pow(2.0, semitones / 12.0);
+                    const double actual = estimate_crossing_frequency(signal, rate, steady);
+                    CHECK(all_finite(signal), "pitch splice output must be finite");
+                    CHECK_BETWEEN(actual / expected, 0.96, 1.04);
+                    CHECK(rms(signal, steady, signal.size()) > amplitude * 0.5,
+                          "a crossfade must not substantially cancel a voiced tone");
+                }
+            }
+        }
+    }
+
     // --- Formant shifter ---------------------------------------------------
     void test_formant_shifter()
     {
@@ -826,6 +862,7 @@ int main()
 {
     test_pitch_shifter();
     test_pitch_callback_partition();
+    test_pitch_splice_alignment();
     test_formant_shifter();
     test_auto_tune();
     test_gate();

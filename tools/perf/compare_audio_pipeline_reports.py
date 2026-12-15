@@ -182,6 +182,18 @@ def contract_change_record(check_id: str) -> dict[str, Any]:
     }
 
 
+def allows_measured_contract_change(
+    check_id: str, old_metrics: dict[str, Any], new_metrics: dict[str, Any]
+) -> bool:
+    if check_id not in ALLOWED_CONTRACT_CHANGES:
+        return False
+    declared = dsp_api_version_from_source()
+    expected = {"header_version": declared, "runtime_version": declared}
+    if old_metrics == new_metrics == expected:
+        return False
+    return True
+
+
 def finite_number(value: Any, label: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         fail(f"{label}: expected number")
@@ -361,7 +373,7 @@ def audio_checks(
         }
         maximum = max((abs(value) for value in deltas.values()), default=0.0)
         maximum_deltas[check_id] = maximum
-        allowed_contract_change = check_id in ALLOWED_CONTRACT_CHANGES
+        allowed_contract_change = allows_measured_contract_change(check_id, old_metrics, new_metrics)
         contract_change = None
         if allowed_contract_change:
             contract_change = contract_change_record(check_id)
@@ -505,6 +517,7 @@ def build_comparison(
     current_path: Path,
     ambient_conditions: str,
     revision: str | None = None,
+    baseline_revision: str | None = None,
 ) -> dict[str, Any]:
     baseline = load_json(baseline_path)
     current = load_json(current_path)
@@ -569,13 +582,14 @@ def build_comparison(
             "or end-to-end latency"
         ),
         "baseline": {
-            "label": "final-methodology-20260715",
+            "label": "same-host source baseline" if baseline_revision else "final-methodology-20260715",
+            **({"git_revision": baseline_revision} if baseline_revision else {}),
             "generated_utc": baseline["generated_utc"],
             "report_sha256": sha256(baseline_path),
             "tracked_raw_report": False,
         },
         "current": {
-            "label": "post-handoff-8ee3f5a",
+            "label": "current source" if baseline_revision else "post-handoff-8ee3f5a",
             "generated_utc": current["generated_utc"],
             "report_sha256": sha256(current_path),
             "git_revision": revision or git_revision(),
@@ -651,6 +665,8 @@ def verify_comparison(artifact: dict[str, Any]) -> None:
     baseline = require_dict(artifact["baseline"], "baseline")
     current = require_dict(artifact["current"], "current")
     require_sha256(baseline.get("report_sha256"), "baseline.report_sha256")
+    if "git_revision" in baseline:
+        require_hex(baseline["git_revision"], "baseline.git_revision", 40)
     require_sha256(current.get("report_sha256"), "current.report_sha256")
     if baseline.get("tracked_raw_report") is not False:
         fail("baseline traceability status must remain explicit")
@@ -703,7 +719,9 @@ def verify_comparison(artifact: dict[str, Any]) -> None:
         if not isinstance(check_id, str) or check_id in check_ids:
             fail("audio check ids are missing or duplicated")
         check_ids.add(check_id)
-        allowed_contract_change = check_id in ALLOWED_CONTRACT_CHANGES
+        old_metrics = require_dict(item.get("baseline_metrics"), f"{check_id}.baseline_metrics")
+        new_metrics = require_dict(item.get("current_metrics"), f"{check_id}.current_metrics")
+        allowed_contract_change = allows_measured_contract_change(check_id, old_metrics, new_metrics)
         expected_check_keys = {
             "id",
             "effect",
@@ -720,8 +738,6 @@ def verify_comparison(artifact: dict[str, Any]) -> None:
             expected_check_keys.add("contract_change")
         if set(item) != expected_check_keys:
             fail(f"{check_id}: audio check keys are missing or unexpected")
-        old_metrics = require_dict(item.get("baseline_metrics"), f"{check_id}.baseline_metrics")
-        new_metrics = require_dict(item.get("current_metrics"), f"{check_id}.current_metrics")
         deltas = require_dict(item.get("metric_deltas"), f"{check_id}.deltas")
         if set(old_metrics) != set(new_metrics) or set(old_metrics) != set(deltas):
             fail(f"{check_id}: metric inventories differ")
@@ -841,6 +857,7 @@ def main(argv: list[str] | None = None) -> int:
     generate.add_argument("--output", type=Path, required=True)
     generate.add_argument("--ambient", required=True)
     generate.add_argument("--git-revision")
+    generate.add_argument("--baseline-revision")
     verify = subparsers.add_parser("verify", help="verify compact tracked evidence")
     verify.add_argument("artifact", type=Path)
     args = parser.parse_args(argv)
@@ -851,6 +868,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.current,
                 args.ambient,
                 args.git_revision,
+                args.baseline_revision,
             )
             verify_comparison(artifact)
             write_json(args.output, artifact)

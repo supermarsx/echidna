@@ -27,6 +27,16 @@ class AudioPipelineComparisonTest(unittest.TestCase):
     def test_committed_comparison_is_current_and_consistent(self) -> None:
         comparison.verify_comparison(copy.deepcopy(self.artifact))
 
+    def test_current_audio_checks_and_callback_budgets_pass(self) -> None:
+        for group in self.artifact["groups"]:
+            if group["background_load_threads"] == 0:
+                with self.subTest(profile=group["profile"], route=group["route"]):
+                    self.assertEqual(group["current"]["strict_deadline_misses"], 0)
+        self.assertEqual(self.artifact["summary"]["current"]["unloaded_safety_failures"], 0)
+        for check in self.artifact["audio_checks"]:
+            with self.subTest(check=check["id"]):
+                self.assertIs(check["current_passed"], True)
+
     def test_missing_comparison_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             missing = Path(directory) / "missing.json"
@@ -102,13 +112,19 @@ class AudioPipelineComparisonTest(unittest.TestCase):
         check = next(
             item for item in malformed["audio_checks"] if item["id"] == "public_api_version"
         )
-        check["contract_change"]["rationale"] = ""
+        previous = comparison.contract_change_record("public_api_version")
+        for field in ("header_version", "runtime_version"):
+            check["baseline_metrics"][field] = previous["baseline_version"]
+            check["metric_deltas"][field] = previous["current_version"] - previous["baseline_version"]
+        check["maximum_metric_absolute_delta"] = max(check["metric_deltas"].values())
+        check["metric_delta_policy"] = "allowlisted_contract_change"
+        check["contract_change"] = {**previous, "rationale": ""}
         with self.assertRaisesRegex(comparison.ComparisonError, "rationale"):
             comparison.verify_comparison(malformed)
 
     def test_result_cannot_claim_a_false_pass(self) -> None:
         dishonest = copy.deepcopy(self.artifact)
-        dishonest["result"]["material_regression_count"] = 99
+        dishonest["result"]["passed"] = not dishonest["result"]["passed"]
         with self.assertRaisesRegex(comparison.ComparisonError, "overall"):
             comparison.verify_comparison(dishonest)
 

@@ -156,6 +156,14 @@ jobs:
       - name: Run DSP effects correctness tests
         run: ./build/dsp/dsp_effects_test
 
+      - name: Run live audio pipeline checks and callback budgets
+        env:
+          ECHIDNA_PERF_LOAD_THREADS: "0"
+        run: |
+          bash tools/perf/run_audio_pipeline_benchmark.sh --quick
+          jq --exit-status 'all(.performance[]; .strict_deadline_met == true)' \
+            build/audio-perf/results/audio_pipeline_results.json
+
   android:
     name: "Build android artifacts"
     runs-on: ubuntu-latest

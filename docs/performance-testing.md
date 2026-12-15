@@ -75,6 +75,17 @@ intentional public API version advance, require baseline/current values, the sou
 version, and an allowlisted rationale plus change reference; audio metrics remain exact to the
 declared tolerance.
 
+The comparison answers whether the measured output matched the earlier source, not whether an
+intentional sound change failed a correctness check. Phase-aligning low-latency fixed pitch
+shifts changes the waveform in the pitch and full-chain fixtures. It uses up to an extra 5 ms
+of existing audio history to avoid cancellation at grain transitions; this is not a measured
+end-to-end latency change. Auto-Tune retains its dynamic correction path.
+
+Native DSP CI runs the real benchmark in quick mode on the checked-out source and fails any
+functional, processing, deadline, or safety-budget failure. The full same-host comparison
+retains exact waveform deltas and relative timing results separately. Neither substitutes for
+testing a release build on a phone.
+
 ## Coverage
 
 The broad performance matrix compares:

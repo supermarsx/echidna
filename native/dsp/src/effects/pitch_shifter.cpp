@@ -6,6 +6,7 @@
  */
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -35,7 +36,15 @@ namespace echidna::dsp::effects
                 ratio_ = std::isfinite(ratio) ? std::clamp(ratio, 0.5f, 2.0f) : 1.0f;
                 realtime_ratio_mode_ = false;
                 delay_span_frames_ = std::max<size_t>(64, sample_rate / 100);
-                delay_capacity_frames_ = delay_span_frames_ + 4;
+                // Reserve up to another half-grain for phase-aligned splices
+                // and a short correlation window behind the read heads.
+                // Auto-Tune starts at unity and changes ratio in real time.
+                // Match splices only for the fixed, non-unity preset effect.
+                align_splices_ = std::abs(ratio_ - 1.0f) >= 1.0e-4f;
+                max_alignment_frames_ = align_splices_ ? delay_span_frames_ / 2 : 0;
+                correlation_frames_ = max_alignment_frames_;
+                delay_capacity_frames_ = delay_span_frames_ + max_alignment_frames_ +
+                                         correlation_frames_ + 4;
                 delay_buffer_.assign(delay_capacity_frames_ * channels_, 0.0f);
                 phases_.assign(channels_, 0.0f);
                 wet_step_ = 1.0f /
@@ -54,6 +63,9 @@ namespace echidna::dsp::effects
                 std::fill(delay_buffer_.begin(), delay_buffer_.end(), 0.0f);
                 std::fill(phases_.begin(), phases_.end(), 0.0f);
                 write_frame_ = 0;
+                stream_phase_ = 0.0f;
+                alignment_ = {};
+                align_head_ = 0;
                 wet_mix_ = 0.0f;
             }
 
@@ -101,39 +113,116 @@ namespace echidna::dsp::effects
                     else
                     {
                         wet_mix_ = std::min(1.0f, wet_mix_ + wet_step_);
+                        const double phase_a = stream_phase_;
+                        const double phase_b = half_cycle(phase_a);
+                        const std::array<double, 2> base_delay{
+                            2.0 + phase_a * static_cast<double>(delay_span_frames_),
+                            2.0 + phase_b * static_cast<double>(delay_span_frames_)};
+                        if (align_splices_ && align_head_ >= 0)
+                        {
+                            const auto head = static_cast<size_t>(align_head_);
+                            const size_t other = 1 - head;
+                            alignment_[head] = write_frame_ >= delay_capacity_frames_
+                                                   ? align_splice(base_delay[head], base_delay[other] + alignment_[other])
+                                                   : 0.0;
+                            align_head_ = -1;
+                        }
+                        const float weight_a = static_cast<float>(
+                            0.5 - 0.5 * std::cos(2.0 * kPi * phase_a));
                         for (uint32_t channel = 0; channel < channels_; ++channel)
                         {
-                            double phase_a = phases_[channel];
-                            double phase_b = phase_a + 0.5;
-                            if (phase_b >= 1.0)
-                            {
-                                phase_b -= 1.0;
-                            }
-
-                            const double delay_a = 2.0 +
-                                                   phase_a * delay_span_frames_;
-                            const double delay_b = 2.0 +
-                                                   phase_b * delay_span_frames_;
-                            const float sample_a = read_delayed(delay_a, channel);
-                            const float sample_b = read_delayed(delay_b, channel);
-                            const float weight_a = static_cast<float>(
-                                0.5 - 0.5 * std::cos(2.0 * kPi * phase_a));
+                            const float sample_a = read_delayed(
+                                base_delay[0] + alignment_[0], channel);
+                            const float sample_b = read_delayed(
+                                base_delay[1] + alignment_[1], channel);
                             const float shifted = sample_a * weight_a +
                                                   sample_b * (1.0f - weight_a);
                             const float dry = input[frame * channels_ + channel];
                             output[frame * channels_ + channel] =
                                 dry + (shifted - dry) * wet_mix_;
-
-                            phase_a += phase_step;
-                            phase_a -= std::floor(phase_a);
-                            phases_[channel] = static_cast<float>(phase_a);
                         }
+                        const double next = phase_a + phase_step;
+                        const double next_b = phase_b + phase_step;
+                        if (next < 0.0 || next >= 1.0)
+                        {
+                            align_head_ = 0;
+                        }
+                        else if (next_b < 0.0 || next_b >= 1.0)
+                        {
+                            align_head_ = 1;
+                        }
+                        stream_phase_ = static_cast<float>(next - std::floor(next));
                     }
                     ++write_frame_;
                 }
             }
 
         private:
+            static double half_cycle(double phase)
+            {
+                const double shifted = phase + 0.5;
+                return shifted >= 1.0 ? shifted - 1.0 : shifted;
+            }
+
+            // Match the incoming grain to the outgoing grain while its gain is
+            // zero. Use the same offset for every channel to preserve stereo.
+            double align_splice(double incoming, double outgoing) const
+            {
+                const size_t stride = std::max<size_t>(1, correlation_frames_ / 20);
+                const size_t step = std::max<size_t>(1, max_alignment_frames_ / 40);
+                const size_t incoming_frame = static_cast<size_t>(std::lround(incoming));
+                const size_t outgoing_frame = static_cast<size_t>(std::lround(outgoing));
+                const size_t write = static_cast<size_t>(write_frame_ % delay_capacity_frames_);
+                auto sample = [&](size_t delay, uint32_t channel) -> float
+                {
+                    const size_t index = write >= delay ? write - delay : write + delay_capacity_frames_ - delay;
+                    return delay_buffer_[index * channels_ + channel];
+                };
+                auto score = [&](size_t offset) -> double
+                {
+                    // Same-frame grains are not useful matches: they would
+                    // merely postpone the required splice to the next wrap.
+                    const size_t candidate = incoming_frame + offset;
+                    const size_t separation = candidate > outgoing_frame ? candidate - outgoing_frame : outgoing_frame - candidate;
+                    if (separation < delay_span_frames_ / 6)
+                        return -2.0;
+                    double dot = 0.0;
+                    double input_energy = 0.0;
+                    double output_energy = 0.0;
+                    for (size_t lag = 0; lag < correlation_frames_; lag += stride)
+                    {
+                        for (uint32_t channel = 0; channel < channels_; ++channel)
+                        {
+                            const double a = sample(candidate + lag, channel);
+                            const double b = sample(outgoing_frame + lag, channel);
+                            dot += a * b;
+                            input_energy += a * a;
+                            output_energy += b * b;
+                        }
+                    }
+                    const double energy = input_energy * output_energy;
+                    return energy > 1e-18 ? dot / std::sqrt(energy) : -2.0;
+                };
+                size_t best = 0;
+                double best_score = 0.5;
+                auto consider = [&](size_t offset)
+                {
+                    const double value = score(offset);
+                    if (value > best_score + 0.0001)
+                    {
+                        best_score = value;
+                        best = offset;
+                    }
+                };
+                for (size_t offset = 0; offset <= max_alignment_frames_; offset += step)
+                    consider(offset);
+                const size_t begin = best > step ? best - step : 0;
+                const size_t end = std::min(max_alignment_frames_, best + step);
+                for (size_t offset = begin; offset <= end; ++offset)
+                    consider(offset);
+                return static_cast<double>(best);
+            }
+
             void process_legacy(const float *input, float *output, size_t frames)
             {
                 if (frames == 1)
@@ -186,10 +275,16 @@ namespace echidna::dsp::effects
             float ratio_{1.0f};
             size_t delay_span_frames_{0};
             size_t delay_capacity_frames_{0};
+            size_t max_alignment_frames_{0};
+            size_t correlation_frames_{0};
+            float stream_phase_{0.0f};
+            std::array<double, 2> alignment_{};
+            int align_head_{0};
             uint64_t write_frame_{0};
             float wet_mix_{0.0f};
             float wet_step_{1.0f};
             bool realtime_ratio_mode_{false};
+            bool align_splices_{false};
             std::vector<float> delay_buffer_;
             std::vector<float> phases_;
         };
