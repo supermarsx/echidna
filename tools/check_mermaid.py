@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 
 
-DEFAULT_MERMAID_VERSION = "11.16.0"
+DEFAULT_MERMAID_VERSION = "12.2.0"
 FENCE_RE = re.compile(r"(?ms)^```mermaid[^\n]*\r?\n(.*?)\r?\n```")
 
 

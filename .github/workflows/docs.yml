@@ -12,6 +12,7 @@ on:
       - "mkdocs.yml"
       - "docs-requirements.txt"
       - ".github/puppeteer-ci.json"
+      - "tools/check_mermaid.py"
       - ".github/workflows/docs.yml"
   pull_request:
     paths:
@@ -19,6 +20,7 @@ on:
       - "mkdocs.yml"
       - "docs-requirements.txt"
       - ".github/puppeteer-ci.json"
+      - "tools/check_mermaid.py"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
