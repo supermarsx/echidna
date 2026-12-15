@@ -103,8 +103,16 @@ class AudioPipelineComparisonTest(unittest.TestCase):
         check = next(
             item for item in malformed["audio_checks"] if item["id"] == "public_api_version"
         )
+        previous = comparison.contract_change_record("public_api_version")
+        for field in ("header_version", "runtime_version"):
+            check["baseline_metrics"][field] = previous["baseline_version"]
+            check["metric_deltas"][field] = previous["current_version"] - previous["baseline_version"]
         check["current_metrics"]["runtime_version"] -= 1
-        with self.assertRaisesRegex(comparison.ComparisonError, "deltas|source declaration"):
+        check["metric_deltas"]["runtime_version"] -= 1
+        check["maximum_metric_absolute_delta"] = max(check["metric_deltas"].values())
+        check["metric_delta_policy"] = "allowlisted_contract_change"
+        check["contract_change"] = previous
+        with self.assertRaisesRegex(comparison.ComparisonError, "source declaration"):
             comparison.verify_comparison(malformed)
 
     def test_contract_change_requires_allowlisted_rationale(self) -> None:
