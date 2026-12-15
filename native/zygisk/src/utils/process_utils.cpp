@@ -138,9 +138,7 @@ namespace echidna
             {
                 return -1;
             }
-            struct stat metadata
-            {
-            };
+            struct stat metadata{};
             constexpr uid_t kRootUid = 0;
             constexpr uid_t kSystemUid = 1000;
             if (::fstat(fd, &metadata) != 0 || !S_ISREG(metadata.st_mode) ||

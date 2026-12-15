@@ -73,9 +73,7 @@ namespace echidna::hooks
         // the two-syscall step that the cache now runs at most once per fd.
         bool IsRawAudioDevice(int fd)
         {
-            struct stat status
-            {
-            };
+            struct stat status{};
             if (fd < 0 || fstat(fd, &status) != 0 || !S_ISCHR(status.st_mode))
             {
                 return false;
