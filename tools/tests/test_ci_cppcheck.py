@@ -43,7 +43,7 @@ class CppcheckCiContractTest(unittest.TestCase):
             if line.strip() and not line.lstrip().startswith("#")
         ]
 
-        self.assertEqual(17, len(entries))
+        self.assertEqual(16, len(entries))
         for entry in entries:
             with self.subTest(entry=entry):
                 diagnostic, path, line = entry.rsplit(":", 2)

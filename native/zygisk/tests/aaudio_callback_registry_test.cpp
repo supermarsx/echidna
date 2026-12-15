@@ -218,7 +218,7 @@ namespace
         echidna::hooks::AAudioCallbackRegistry registry;
         int calls = 0;
         void *first = nullptr;
-        void *last = nullptr;
+        const void *last = nullptr;
         constexpr size_t kCycles = 10000;
 
         for (size_t i = 0; i < kCycles; ++i)
@@ -283,7 +283,7 @@ namespace
 
         registry.retireBuilder(old_builder);
         void *other_builder = reinterpret_cast<void *>(uintptr_t{0x22000});
-        void *other_token =
+        const void *other_token =
             registry.registerCallback(other_builder, CallbackB, &other_calls);
         CHECK(other_token && TokenSlot(other_token) != TokenSlot(old_token),
               "an in-flight retired slot must not be reused");
@@ -296,7 +296,7 @@ namespace
         registry.retireBuilder(other_builder);
 
         void *current_builder = reinterpret_cast<void *>(uintptr_t{0x23000});
-        void *current_token =
+        const void *current_token =
             registry.registerCallback(current_builder, CallbackA, &current_calls);
         CHECK(current_token && TokenSlot(current_token) == TokenSlot(old_token),
               "the old slot may be reused only after its callback releases");
@@ -343,7 +343,7 @@ namespace
     {
         echidna::hooks::AAudioCallbackRegistry registry;
         int calls = 0;
-        void *token = registry.registerCallback(
+        const void *token = registry.registerCallback(
             reinterpret_cast<void *>(uintptr_t{0x41000}), CallbackA, &calls);
         const uintptr_t encoded = reinterpret_cast<uintptr_t>(token);
 

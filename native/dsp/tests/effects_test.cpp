@@ -196,14 +196,8 @@ namespace
 
     bool all_finite(const std::vector<float> &x)
     {
-        for (float v : x)
-        {
-            if (!std::isfinite(v))
-            {
-                return false;
-            }
-        }
-        return true;
+        return std::all_of(x.cbegin(), x.cend(), [](float v)
+                           { return std::isfinite(v); });
     }
 
     double cents(double f, double ref) { return 1200.0 * std::log2(f / ref); }
